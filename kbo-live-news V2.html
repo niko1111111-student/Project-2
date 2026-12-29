@@ -1,0 +1,785 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KBO 라이브 데스크 — 네이버 스포츠 실시간 뉴스</title>
+<meta name="description" content="네이버 스포츠의 국내야구(KBO) 기사를 5분마다 자동으로 모아 보여주는 뉴스 패널. 제목·본문 유사도로 중복 기사를 묶어 표시. 모든 시각 GMT+9.">
+<meta name="color-scheme" content="light">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=JetBrains+Mono:wght@500;700&family=Noto+Sans+KR:wght@400;500;700&family=Noto+Serif+KR:wght@700;900&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --paper:#F5F4EF; --paper-2:#EBE9DF; --ink:#12161B; --ink-soft:#4B525A;
+    --green:#0D5A39; --green-wash:#E2EFE8; --clay:#A8461F; --amber:#E9A400;
+    --line:#D3D0C4; --radius:2px;
+    --mono:'JetBrains Mono',ui-monospace,'SFMono-Regular',Menlo,monospace;
+    --sans:'Noto Sans KR',system-ui,-apple-system,'Malgun Gothic',sans-serif;
+    --serif:'Noto Serif KR',Georgia,'Nanum Myeongjo',serif;
+    --display:'Black Han Sans','Noto Sans KR',sans-serif;
+  }
+  *,*::before,*::after{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  @media (prefers-reduced-motion: reduce){
+    html{scroll-behavior:auto}
+    *,*::before,*::after{animation:none !important;transition:none !important}
+  }
+  body{
+    margin:0; background:var(--paper); color:var(--ink);
+    font-family:var(--sans); font-size:16px; line-height:1.6;
+    -webkit-font-smoothing:antialiased;
+    background-image:linear-gradient(90deg, rgba(18,22,27,.025) 1px, transparent 1px);
+    background-size:64px 100%;
+  }
+  :lang(ko){word-break:keep-all;overflow-wrap:break-word}
+  a{color:inherit}
+  .sr-only{position:absolute!important;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+  .skip{
+    position:absolute; left:12px; top:-48px; z-index:50;
+    background:var(--ink); color:#fff; padding:10px 16px; font-weight:700; border-radius:2px;
+    transition:top .15s ease;
+  }
+  .skip:focus{top:12px}
+  :focus-visible{outline:3px solid var(--clay); outline-offset:2px}
+
+  /* ---------- Masthead ---------- */
+  .masthead{border-top:10px solid var(--ink); background:var(--paper)}
+  .mast-in{
+    max-width:1180px; margin:0 auto; padding:22px 24px 14px;
+    display:flex; align-items:flex-end; justify-content:space-between; gap:20px; flex-wrap:wrap;
+  }
+  .kicker{
+    margin:0 0 6px; font-family:var(--mono); font-size:12px; font-weight:700; letter-spacing:.14em;
+    color:var(--green); text-transform:uppercase;
+  }
+  h1{
+    margin:0; font-family:var(--display); font-weight:400; letter-spacing:-.01em;
+    font-size:clamp(30px,5vw,52px); line-height:1.02;
+  }
+  h1 .accent{color:var(--green)}
+  .clock{text-align:right; font-family:var(--mono); font-size:13px; color:var(--ink-soft)}
+  .clock .now{font-size:15px; font-weight:700; color:var(--ink); margin:0 0 2px}
+  .clock p{margin:0}
+  .live-dot{
+    display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--green);
+    margin-right:7px; vertical-align:0; animation:pulse 2.4s ease-in-out infinite;
+  }
+  .live-dot.is-off{background:var(--clay); animation:none}
+  @keyframes pulse{0%,100%{opacity:1} 50%{opacity:.35}}
+
+  /* signature: 60-tick refresh strip (each tick = 5 seconds → 5 minutes) */
+  .meter{max-width:1180px; margin:0 auto; padding:0 24px 14px}
+  .ticks{display:flex; gap:3px; list-style:none; margin:0 0 8px; padding:0; height:10px}
+  .ticks li{flex:1 1 0; background:var(--paper-2); border:1px solid var(--line); border-radius:1px}
+  .ticks li.on{background:var(--green); border-color:var(--green)}
+  .ticks li.now{background:var(--amber); border-color:var(--amber)}
+  .bar-row{display:flex; justify-content:space-between; align-items:baseline; gap:12px; flex-wrap:wrap;
+    font-family:var(--mono); font-size:12.5px; color:var(--ink-soft); border-bottom:2px solid var(--ink); padding-bottom:10px}
+  .bar-row strong{color:var(--ink)}
+  .bar-row .btns{display:flex; gap:8px}
+  button{
+    font:inherit; color:var(--ink); background:transparent; border:1.5px solid var(--ink);
+    padding:7px 12px; border-radius:var(--radius); cursor:pointer; font-size:14px; font-weight:700;
+    display:inline-flex; align-items:center; gap:6px; line-height:1.2;
+  }
+  button:hover{background:var(--ink); color:#fff}
+  button.primary{background:var(--green); border-color:var(--green); color:#fff}
+  button.primary:hover{background:var(--ink); border-color:var(--ink)}
+  button[aria-pressed="true"]{background:var(--ink); color:#fff}
+
+  /* ---------- Layout ---------- */
+  .wrap{max-width:1180px; margin:0 auto; padding:22px 24px 56px; display:grid; grid-template-columns:250px 1fr; gap:36px; align-items:start}
+  @media (max-width:860px){ .wrap{grid-template-columns:1fr; gap:20px;padding:16px 16px 44px} .mast-in{padding:18px 16px 10px} .meter{padding:0 16px 12px} }
+
+  aside{position:sticky; top:16px; display:flex; flex-direction:column; gap:22px}
+  @media (max-width:860px){ aside{position:static} }
+  .side-h{
+    margin:0 0 10px; font-family:var(--mono); font-size:12px; font-weight:700; letter-spacing:.12em;
+    color:var(--ink-soft); text-transform:uppercase; border-bottom:1px solid var(--line); padding-bottom:6px;
+  }
+  .chips{display:flex; flex-wrap:wrap; gap:8px}
+  .chips button{font-size:13.5px; padding:6px 11px; font-weight:500}
+  .chips button[aria-pressed="true"]{font-weight:700}
+  .chip-group{margin-bottom:12px}
+  .chip-label{font-size:12px; color:var(--ink-soft); margin:0 0 6px; font-family:var(--mono)}
+
+  .diag{font-family:var(--mono); font-size:12px; color:var(--ink-soft); display:grid; gap:6px}
+  .diag div{display:flex; justify-content:space-between; gap:10px; border-bottom:1px dotted var(--line); padding-bottom:4px}
+  .diag span:last-child{color:var(--ink); text-align:right}
+  .diag .ok{color:var(--green); font-weight:700}
+  .diaglog{list-style:none;margin:8px 0 0;padding:0;font-family:var(--mono);font-size:11.5px;color:var(--ink-soft)}
+  .diaglog li{padding:3px 0;border-bottom:1px dotted var(--line);overflow-wrap:anywhere}
+
+  main{min-width:0}
+  .toolbar{display:flex; gap:12px; align-items:flex-end; justify-content:space-between; margin-bottom:14px; flex-wrap:wrap}
+  .search{display:flex; flex-direction:column; gap:4px; flex:1 1 240px; max-width:420px}
+  .search label{font-size:12px; font-family:var(--mono); color:var(--ink-soft)}
+  .search input{
+    font:inherit; padding:9px 12px; border:1.5px solid var(--ink); border-radius:var(--radius); background:#fff; color:var(--ink);
+  }
+  .result-count{font-family:var(--mono); font-size:13px; color:var(--ink-soft); margin:0}
+
+  .newbanner{
+    display:none; align-items:center; justify-content:space-between; gap:12px;
+    background:var(--amber); border:1.5px solid var(--ink); padding:8px 12px; margin-bottom:14px; font-weight:700; font-size:14px;
+  }
+  .newbanner.show{display:flex}
+  .newbanner button{padding:4px 10px; font-size:13px; background:#fff}
+
+  #feed-list{display:flex; flex-direction:column; gap:0; border-top:2px solid var(--ink); min-height:120px}
+  .item{display:grid; grid-template-columns:82px 1fr; gap:14px; padding:13px 4px; border-bottom:1px solid var(--line); position:relative}
+  .item .t{font-family:var(--mono); font-size:13px; color:var(--ink-soft); padding-top:3px; white-space:nowrap}
+  .item time{display:block; font-weight:700; color:var(--ink); font-size:14px}
+  .item .rel{font-size:11.5px}
+  .item .t .dlabel{display:block;font-family:var(--mono);font-size:11px;line-height:1.3;color:var(--ink-soft)}
+  .item h3{margin:0 0 4px; font-family:var(--serif); font-weight:700; font-size:1.05rem; line-height:1.42}
+  .item h3 a{text-decoration:none; background-image:linear-gradient(var(--ink),var(--ink)); background-repeat:no-repeat; background-size:0 1.5px; background-position:0 100%; transition:background-size .18s ease}
+  .item h3 a:hover,.item h3 a:focus-visible{background-size:100% 1.5px; color:var(--green)}
+  .item .meta{display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:0; font-size:12.5px; color:var(--ink-soft)}
+  .item .src{color:var(--ink); font-weight:700}
+  .item .tag{background:var(--green-wash); color:var(--green); padding:1px 6px; border-radius:2px; font-family:var(--mono); font-size:11px}
+  .duptag{background:transparent; border:1px solid var(--ink-soft); color:var(--ink-soft); font-family:var(--mono); font-size:11px; padding:0 6px; border-radius:2px}
+  .newtag{background:var(--amber); color:var(--ink); font-family:var(--mono); font-size:11px; font-weight:700; padding:1px 6px; border-radius:2px; letter-spacing:.04em}
+  .item.is-new{background:linear-gradient(90deg, rgba(233,164,0,.14), transparent 62%)}
+  .item.is-new::before{content:""; position:absolute; left:-10px; top:12px; bottom:12px; width:4px; background:var(--amber)}
+
+  .empty{padding:28px 8px; color:var(--ink-soft); font-size:14.5px}
+  .empty strong{color:var(--ink); display:block; margin-bottom:4px; font-size:15px}
+
+  .snap-note{
+    margin-top:18px; padding:10px 14px; border:1px dashed var(--clay); color:var(--ink-soft);
+    font-size:13px; display:none;
+  }
+  .snap-note.show{display:block}
+  .snap-note strong{color:var(--clay)}
+
+  footer{max-width:1180px; margin:0 auto; padding:0 24px 40px; color:var(--ink-soft); font-size:12.5px; font-family:var(--mono); border-top:1px solid var(--line); padding-top:14px}
+  footer p{margin:4px 0}
+</style>
+</head>
+<body>
+<a class="skip" href="#feed">기사 목록으로 건너뛰기</a>
+
+<header class="masthead">
+  <div class="mast-in">
+    <div class="brand">
+      <p class="kicker">네이버 스포츠 · KBO · 실시간 뉴스 데스크</p>
+      <h1>국내야구 <span class="accent">라이브</span> 데스크</h1>
+    </div>
+    <div class="clock">
+      <p class="now" id="nowdate">—</p>
+      <p><span class="live-dot" id="livedot" aria-hidden="true"></span><span id="statusline">연결 준비 중</span></p>
+    </div>
+  </div>
+  <div class="meter">
+    <ol class="ticks" id="ticks" aria-hidden="true"></ol>
+    <div class="bar-row">
+      <span><strong id="countdown">다음 갱신 5:00</strong> · 자동 갱신 5분 주기 (칸당 5초 · 60칸)</span>
+      <span class="btns">
+        <button type="button" class="primary" id="refreshBtn">지금 새로고침</button>
+        <button type="button" id="pauseBtn" aria-pressed="false">일시정지</button>
+      </span>
+    </div>
+  </div>
+</header>
+
+<div class="wrap">
+  <aside aria-label="필터 및 연결 상태">
+    <nav aria-label="보도 필터">
+      <h2 class="side-h">주제</h2>
+      <div class="chips" id="chips-top" role="group" aria-label="주제 필터"></div>
+      <div class="chip-group" style="margin-top:14px">
+        <p class="chip-label" id="team-label">10개 구단</p>
+        <div class="chips" id="chips-team" role="group" aria-labelledby="team-label"></div>
+      </div>
+    </nav>
+
+    <section aria-labelledby="diag-h">
+      <h2 class="side-h" id="diag-h">수집 상태</h2>
+      <div class="diag" id="diag">
+        <div><span>모드</span><span id="d-mode">스냅샷</span></div>
+        <div><span>마지막 성공</span><span id="d-last">—</span></div>
+        <div><span>응답 시간</span><span id="d-lat">—</span></div>
+        <div><span>표시 기사</span><span id="d-count">0</span></div>
+        <div><span>중복 묶음</span><span id="d-dups">0</span></div>
+        <div><span>스냅샷 기준</span><span id="d-snap">—</span></div>
+      </div>
+      <ul class="diaglog" id="diaglog" aria-label="연결 시도 로그"></ul>
+    </section>
+  </aside>
+
+  <main id="feed">
+    <div class="toolbar">
+      <div class="search">
+        <label for="search">기사 검색 (제목·매체)</label>
+        <input id="search" type="search" placeholder="예) 한화, 외국인, 중계권" autocomplete="off">
+      </div>
+      <p class="result-count" id="count" role="status" aria-live="polite">기사 불러오는 중…</p>
+    </div>
+
+    <div class="newbanner" id="newbanner">
+      <span id="newtext">새 기사 0건</span>
+      <button type="button" id="clearNew">새 표시 지우기</button>
+    </div>
+
+    <div id="feed-list" role="feed" aria-busy="true" aria-label="국내야구 기사 목록"></div>
+
+    <p class="snap-note" id="snapnote"></p>
+  </main>
+</div>
+
+<footer>
+  <p>출처: 네이버 스포츠 뉴스 (search.naver.com → m.sports.naver.com/kbaseball 기사) · 질의 14종(전체·KBO·FA·외국인·10개 구단) · 모든 시각 GMT+9(UTC+9).</p>
+  <p>갱신 5분(300초) · 제목·본문 유사도(문자 2-gram Dice)로 같은 사건 중복 기사를 묶어 대표 1건만 표시합니다. 실시간 경로가 모두 막히면 내장 스냅샷을 표시하며 그 사실을 화면에 명시합니다.</p>
+</footer>
+
+<script id="snapshot" type="application/json">{"fetchedAt":"2026-12-29T10:16:26+09:00","fetchedAtLabel":"2026-12-29 10:16 GMT+9","sourceLabel":"네이버 스포츠 뉴스 (search.naver.com → m.sports.naver.com 기사)","queriesOk":14,"queriesTotal":14,"counts":{"candidates":33,"parsed":33,"clusters":29,"merged":4},"items":[{"id":"4e5dd4634cd0","title":"10승 투수 없이 우승한 삼성, 내년엔 최강 '선발야구' 시동","link":"https://m.sports.naver.com/kbaseball/article/001/0016524560","source":"연합뉴스","published":"2026-12-29T08:00:00+09:00","ts":1798498800,"q":"fa","dups":0},{"id":"1e51e8513fbf","title":"[오피셜] 롯데 자이언츠 초대형 새해 선물 터진다!…12월31일 '5만 돔구장' 최종 후보지 발표 확정→\"반드시 이뤄내겠다\" 부산시 출사표","link":"https://m.sports.naver.com/kbaseball/article/311/0002094003","source":"엑스포츠뉴스","published":"2026-12-29T00:15:00+09:00","ts":1798470900,"q":"롯데","dups":0},{"id":"aee667533216","title":"프로야구 외국인 선수, 낯익은 얼굴이 과반","link":"https://m.sports.naver.com/kbaseball/article/025/0003575719","source":"중앙일보","published":"2026-12-29T00:01:00+09:00","ts":1798470060,"q":"all,foreign","dups":0},{"id":"87b9b7aec71a","title":"\"감사했습니다, 두산 베어스\"…'박동원 보상선수' 박지훈의 뜨거운 작별 인사→LG맨으로 새 출발 \"더 큰 책임감과 간절함으로\"","link":"https://m.sports.naver.com/kbaseball/article/311/0002093985","source":"엑스포츠뉴스","published":"2026-12-28T21:54:00+09:00","ts":1798462440,"q":"두산","dups":0},{"id":"f67d5dcd1beb","title":"'우승'으로 마친 삼성라이온즈…2년 연속 정상 도전 나선다","link":"https://m.sports.naver.com/kbaseball/article/657/0000059143","source":"대구MBC","published":"2026-12-28T21:01:00+09:00","ts":1798459260,"q":"삼성","dups":0},{"id":"0c37722a1aae","title":"FA시장 소득 없었던 NC, 외국인 3인방에 거는 기대","link":"https://m.sports.naver.com/kbaseball/article/047/0002540960","source":"네이버 스포츠","published":"2026-12-28T18:51:00+09:00","ts":1798451460,"q":"foreign","dups":0},{"id":"79b48e1fffb0","title":"CJ ENM, 2031년까지 KBO 유무선 중계권 계약 체결","link":"https://m.sports.naver.com/kbaseball/article/410/0001151606","source":"MK스포츠","published":"2026-12-28T18:01:00+09:00","ts":1798448460,"q":"kbo","dups":0},{"id":"788adbbd7995","title":"[오피셜] 'LG·KIA 코치' 새로 영입했다, NC 2027년 코치진 구성 완료","link":"https://m.sports.naver.com/kbaseball/article/076/0004479037","source":"스포츠조선","published":"2026-12-28T17:01:00+09:00","ts":1798444860,"q":"NC","dups":0},{"id":"9be2558210c1","title":"프로야구 NC, 우완 투수 제이크 우드포드 영입…총액 90만 달러","link":"https://m.sports.naver.com/kbaseball/article/421/0009368008","source":"뉴스1","published":"2026-12-28T14:19:00+09:00","ts":1798435140,"q":"all,foreign","dups":1},{"id":"752fe84426e5","title":"프로야구 NC, MLB서 7시즌 활약한 투수 우드포드 영입","link":"https://m.sports.naver.com/kbaseball/article/001/0016523393","source":"연합뉴스","published":"2026-12-28T14:14:00+09:00","ts":1798434840,"q":"all","dups":0},{"id":"6996e772c6fd","title":"[오피셜]이호준 감독이 현역 때부터 아꼈던 '짐승' 김강민…NC 중견수는 정말 달라질 수 있을까","link":"https://m.sports.naver.com/kbaseball/article/445/0000502384","source":"MHN스포츠","published":"2026-12-28T12:31:00+09:00","ts":1798428660,"q":"NC","dups":0},{"id":"facdbbe63092","title":"프로야구 NC, 김재율·윤해진 코치 합류…외야 육성은 김강민","link":"https://m.sports.naver.com/kbaseball/article/001/0016523205","source":"연합뉴스","published":"2026-12-28T12:16:00+09:00","ts":1798427760,"q":"NC","dups":0},{"id":"6ce5333132a2","title":"프로야구 NC, 2027시즌 코치진 확정…김강민·김재율 등 영입","link":"https://m.sports.naver.com/kbaseball/article/421/0009367726","source":"뉴스1","published":"2026-12-28T12:01:00+09:00","ts":1798426860,"q":"all","dups":0},{"id":"4cd16dea8053","title":"[오피셜] 전격 공식발표…키움 4년 연속 꼴찌 지분 큰 이 선수, KBO 리턴 없었다→LAA와 마이너 계약 체결","link":"https://m.sports.naver.com/kbaseball/article/311/0002093833","source":"엑스포츠뉴스","published":"2026-12-28T12:00:00+09:00","ts":1798426800,"q":"키움","dups":0},{"id":"58f6d08b5039","title":"\"구자욱도 쉽지 않았다\" SSG 박성한 비FA 계약은 가능할까, '인생역전'OR '위험분산' 고민은 시작됐다","link":"https://m.sports.naver.com/kbaseball/article/108/0003498339","source":"스타뉴스","published":"2026-12-28T04:03:00+09:00","ts":1798398180,"q":"SSG","dups":0},{"id":"80a8590fbc39","title":"김광현 빼면 3년간 '0명'…동반 국대 승선한 3총사, 이들까지 터지면 SSG 진짜 우승후보다","link":"https://m.sports.naver.com/kbaseball/article/311/0002093764","source":"엑스포츠뉴스","published":"2026-12-28T00:15:00+09:00","ts":1798384500,"q":"SSG","dups":0},{"id":"0f2f12432c18","title":"LG 트윈스, 박동원 보상선수로 두산 베어스 박지훈 지명","link":"https://m.sports.naver.com/kbaseball/article/422/0000940231","source":"연합뉴스TV","published":"2026-12-27T18:35:00+09:00","ts":1798364100,"q":"두산","dups":0},{"id":"1aa96788137b","title":"박동원 떠나보낸 LG, 보상선수로 ‘전천후 유틸리티’ 박지훈 지명","link":"https://m.sports.naver.com/kbaseball/article/410/0001151523","source":"MK스포츠","published":"2026-12-27T17:06:00+09:00","ts":1798358760,"q":"LG","dups":0},{"id":"b8ea1afc132e","title":"'짠물' 버리고 68억 쐈다… 4년 꼴찌 키움이 지갑 연 진짜 이유, '생존'이 걸렸다","link":"https://m.sports.naver.com/kbaseball/article/014/0005624975","source":"파이낸셜뉴스","published":"2026-12-27T16:41:00+09:00","ts":1798357260,"q":"키움","dups":0},{"id":"b501434560c6","title":"'8위→2위→9위' 한화의 충격 행보, '최악의 1년 보낸' 김서현-문동주-정우주... 'IF 3요소'가 바꿔놓을 이글스 마운드","link":"https://m.sports.naver.com/kbaseball/article/108/0003498279","source":"스타뉴스","published":"2026-12-27T16:31:00+09:00","ts":1798356660,"q":"한화","dups":0},{"id":"99ef929be0c5","title":"장타·기동력 키우려는 KT…장진혁-류현인-유준규, 마법사 군단 활력 더할 핵심 기대주","link":"https://m.sports.naver.com/kbaseball/article/382/0001312626","source":"스포츠동아","published":"2026-12-27T16:25:00+09:00","ts":1798356300,"q":"KT","dups":0},{"id":"18be2ab64013","title":"프로야구 LG, FA 박동원 보상선수로 내야수 박지훈 지명","link":"https://m.sports.naver.com/kbaseball/article/001/0016521741","source":"연합뉴스","published":"2026-12-27T14:08:00+09:00","ts":1798348080,"q":"LG,fa","dups":3},{"id":"e51aa1c698e7","title":"롯데 자이언츠 초대박!…'5만명 초대형 돔구장' 실사 완료→\"목숨 걸고 유치\" 부산시 자신감 넘친다","link":"https://m.sports.naver.com/kbaseball/article/311/0002092313","source":"엑스포츠뉴스","published":"2026-12-23T13:34:00+09:00","ts":1798000440,"q":"롯데","dups":0},{"id":"5d35b6cc725a","title":"kt, 통산 57승에 노히터 작성한 메이저리거 품었다...그러나 시즌 도중 다시 ML로 떠날 수도","link":"https://m.sports.naver.com/kbaseball/article/081/0003711195","source":"서울신문","published":"2026-12-22T12:04:00+09:00","ts":1797908640,"q":"KT","dups":0},{"id":"9bee46c6f2a3","title":"[SW비하인드] 800만불 받던 로렌젠이 왜 한국에… KT는 집까지 찾아갔다","link":"https://m.sports.naver.com/kbaseball/article/396/0000764381","source":"스포츠월드","published":"2026-12-22T11:14:00+09:00","ts":1797905640,"q":"KT","dups":0},{"id":"9b0ed3bdc2ca","title":"야구선수·치어리더 커플 탄생…SSG 정동윤, 강지은과 열애","link":"https://m.sports.naver.com/kbaseball/article/003/0014394132","source":"뉴시스","published":"2026-12-19T17:01:00+09:00","ts":1797667260,"q":"SSG","dups":0},{"id":"e7be6bdc011c","title":"삼성 드디어 전병우도 붙잡았다! 4년 총액 14억...\"KS 2연패 보탬 되고파\" [오피셜]","link":"https://m.sports.naver.com/kbaseball/article/109/0005650757","source":"OSEN","published":"2026-12-08T10:33:00+09:00","ts":1796693580,"q":"fa","dups":0},{"id":"5f97ae2d668e","title":"의리 지킨 원태인…투수 역대 최고 4년 195억","link":"https://m.sports.naver.com/kbaseball/article/422/0000933608","source":"연합뉴스TV","published":"2026-12-06T20:14:00+09:00","ts":1796555640,"q":"fa","dups":0},{"id":"551d36d57955","title":"FA 최대어 구자욱, SSG 유니폼 입는다…8년 총액 308억원 '역대 최고 대우'(종합)","link":"https://m.sports.naver.com/kbaseball/article/003/0014362062","source":"뉴시스","published":"2026-12-03T15:04:00+09:00","ts":1796277840,"q":"fa","dups":0}]}</script>
+
+<script>
+(function () {
+  'use strict';
+
+  var QUERIES = [
+    { key: 'all',     label: '전체',        q: '프로야구',            group: 'top' },
+    { key: 'kbo',     label: 'KBO',         q: 'KBO',                 group: 'top' },
+    { key: 'fa',      label: 'FA·계약',     q: '프로야구 FA',          group: 'top' },
+    { key: 'foreign', label: '외국인 선수', q: '프로야구 외국인 선수', group: 'top' },
+    { key: '두산', label: '두산', q: '두산 베어스', group: 'team' },
+    { key: 'LG',   label: 'LG',   q: 'LG 트윈스',   group: 'team' },
+    { key: '키움', label: '키움', q: '키움 히어로즈', group: 'team' },
+    { key: 'SSG',  label: 'SSG',  q: 'SSG 랜더스',   group: 'team' },
+    { key: 'KT',   label: 'KT',   q: 'KT 위즈',      group: 'team' },
+    { key: '삼성', label: '삼성', q: '삼성 라이온즈', group: 'team' },
+    { key: '롯데', label: '롯데', q: '롯데 자이언츠', group: 'team' },
+    { key: '한화', label: '한화', q: '한화 이글스',   group: 'team' },
+    { key: 'NC',   label: 'NC',   q: 'NC 다이노스',   group: 'team' },
+    { key: 'KIA',  label: 'KIA',  q: 'KIA 타이거즈',  group: 'team' }
+  ];
+  var QMAP = {};
+  QUERIES.forEach(function (q) { QMAP[q.key] = q; });
+
+  var POLL_SECONDS = 300;       // 5분
+  var TICK_SECONDS = 5;         // 칸당 5초 × 60칸 = 300초
+  var CELLS = 60;
+  var TITLE_DICE_DUP = 0.62;    // 제목 2-gram Dice 이상이면 중복으로 묶음 (서버 로직과 동일)
+
+  var PROXIES = [
+    function (u) { return 'https://api.allorigins.win/raw?url=' + encodeURIComponent(u); },
+    function (u) { return 'https://api.codetabs.com/v1/proxy?quest=' + encodeURIComponent(u); },
+    function (u) { return 'https://corsproxy.io/?url=' + encodeURIComponent(u); }
+  ];
+
+  var $ = function (s) { return document.querySelector(s); };
+  var listEl = $('#feed-list');
+  var countEl = $('#count');
+  var statusEl = $('#statusline');
+  var livedot = $('#livedot');
+  var countdownEl = $('#countdown');
+  var ticksEl = $('#ticks');
+  var searchEl = $('#search');
+  var newbanner = $('#newbanner');
+  var newtext = $('#newtext');
+  var snapnote = $('#snapnote');
+  var diaglog = $('#diaglog');
+
+  var SNAP = { items: [], fetchedAtLabel: '—', fetchedAt: null };
+  try { SNAP = JSON.parse(document.getElementById('snapshot').textContent); } catch (e) {}
+
+  var state = {
+    key: 'all',
+    query: '',
+    items: new Map(),
+    mode: 'snapshot',
+    latency: null,
+    lastOk: null,
+    lastErr: null,
+    left: POLL_SECONDS,
+    paused: false,
+    newIds: new Set(),
+    baseline: true,
+    logs: []
+  };
+
+  /* ---------- utils ---------- */
+  function log(tag, msg) {
+    var t = new Date();
+    var hh = String(t.getHours()).padStart(2, '0') + ':' + String(t.getMinutes()).padStart(2, '0') + ':' + String(t.getSeconds()).padStart(2, '0');
+    state.logs.unshift(hh + ' [' + tag + '] ' + msg);
+    state.logs = state.logs.slice(0, 4);
+    diaglog.innerHTML = '';
+    state.logs.forEach(function (line) {
+      var li = document.createElement('li'); li.textContent = line; diaglog.appendChild(li);
+    });
+  }
+
+  function fmtKST(date) {
+    try {
+      return new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hour: '2-digit', minute: '2-digit', hour12: false }).format(date);
+    } catch (e) { return '--:--'; }
+  }
+  function fmtKSTDate(date) {
+    try {
+      return new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: '2-digit', day: '2-digit' }).format(date).replace(/\.$/, '');
+    } catch (e) { return '--.--'; }
+  }
+  function kstDayKey(date) {
+    try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(date); }
+    catch (e) { return date.toISOString().slice(0, 10); }
+  }
+  function kstISO(ts) { // GMT+9 ISO string
+    var d = new Date(ts * 1000 + 9 * 3600 * 1000);
+    return d.toISOString().slice(0, 19) + '+09:00';
+  }
+  function timeCell(ts) {
+    if (!ts) return { main: '시각 미상', dateLabel: '', rel: '' };
+    var d = new Date(ts * 1000);
+    var today = kstDayKey(new Date());
+    var yest = kstDayKey(new Date(Date.now() - 86400000));
+    var day = kstDayKey(d);
+    var main = fmtKST(d);
+    var dateLabel = day === today ? '' : (day === yest ? '어제' : fmtKSTDate(d));
+    var diff = Math.max(0, Math.floor((Date.now() - ts * 1000) / 60000));
+    var rel = diff < 1 ? '방금' : (diff < 60 ? diff + '분 전' : (diff < 1440 ? Math.floor(diff / 60) + '시간 전' : Math.floor(diff / 1440) + '일 전'));
+    return { main: main, dateLabel: dateLabel, rel: rel };
+  }
+  function hashId(s) {
+    var h = 5381;
+    for (var i = 0; i < s.length; i++) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+    return h.toString(16).padStart(8, '0');
+  }
+  function stripTags(s) { return String(s || '').replace(/<[^>]*>/g, ''); }
+
+  /* title bigram dice — client-side duplicate merge for live items */
+  function normTitle(s) {
+    return String(s || '').replace(/\(종합\)|\(속보\)|\[속보\]|\[종합\]/g, '').replace(/[^0-9A-Za-z가-힣]/g, '').toLowerCase();
+  }
+  function bigrams(s) {
+    var n = normTitle(s), out = new Set();
+    if (n.length < 2) { if (n) out.add(n); return out; }
+    for (var i = 0; i < n.length - 1; i++) out.add(n.slice(i, i + 2));
+    return out;
+  }
+  function dice(a, b) {
+    if (!a.size || !b.size) return 0;
+    var inter = 0;
+    a.forEach(function (x) { if (b.has(x)) inter++; });
+    return 2 * inter / (a.size + b.size);
+  }
+
+  function normalize(it, key) {
+    var ts = it.ts || (it.published ? Math.floor(new Date(it.published).getTime() / 1000) : 0);
+    return {
+      id: it.id || hashId((it.title || '') + '|' + (it.link || '')),
+      title: stripTags(it.title || '(제목 없음)'),
+      link: it.link || '',
+      source: it.source || '네이버 스포츠',
+      ts: ts,
+      q: it.q || key,
+      dups: it.dups || 0
+    };
+  }
+
+  function fetchWithTimeout(url, ms, opts) {
+    var ctrl = new AbortController();
+    var t = setTimeout(function () { ctrl.abort(); }, ms);
+    var o = Object.assign({ signal: ctrl.signal }, opts || {});
+    return fetch(url, o).finally(function () { clearTimeout(t); });
+  }
+
+  var ART_RE = /^https?:\/\/(?:m\.)?sports(?:\.news)?\.naver\.com\/(?:kbaseball|baseball)\/article\/\d+\/\d+/;
+  var NEWS_RE = /^https?:\/\/n\.news\.naver\.com\/mnews\/article\/\d+\/\d+/;
+
+  function parseNaverSearch(htmlText, key) {
+    var doc = new DOMParser().parseFromString(htmlText, 'text/html');
+    var anchors = doc.querySelectorAll('a[href]');
+    var seen = {}, out = [];
+    for (var i = 0; i < anchors.length; i++) {
+      var a = anchors[i];
+      var href = (a.getAttribute('href') || '').split('?')[0];
+      if (!ART_RE.test(href) && !NEWS_RE.test(href)) continue;
+      if (seen[href]) continue;
+      var t = (a.textContent || '').replace(/\s*새 창 열림\s*$/, '').replace(/\s+/g, ' ').trim();
+      if (t.length < 8) continue;
+      seen[href] = 1;
+      out.push({ id: hashId(t + '|' + href), title: t, link: href, source: '네이버 스포츠', ts: 0, q: key, dups: 0 });
+    }
+    return out;
+  }
+
+  function searchUrl(key) {
+    var q = QMAP[key] ? QMAP[key].q : QMAP.all.q;
+    return 'https://search.naver.com/search.naver?where=news&query=' + encodeURIComponent(q) + '&sort=1';
+  }
+
+  /* ---------- data loading ---------- */
+  function loadSnapshot() {
+    state.items.clear();
+    (SNAP.items || []).forEach(function (it) {
+      var n = normalize(it, 'all');
+      state.items.set(n.id, n);
+    });
+    state.baseline = true;
+  }
+
+  // returns { fresh: [ids], merged: n } ; merges duplicates by title similarity
+  function ingest(items, via, key) {
+    var fresh = [];
+    items.forEach(function (it) {
+      var n = normalize(it, key);
+      var prev = state.items.get(n.id);
+      if (prev) {
+        if (prev.q && n.q && prev.q.split(',').indexOf(n.q) === -1) n.q = prev.q + ',' + n.q;
+        else n.q = prev.q || n.q;
+        state.items.set(n.id, n);
+        return;
+      }
+      // duplicate check against existing titles
+      var nbg = bigrams(n.title), dupHit = null;
+      state.items.forEach(function (ex) {
+        if (dupHit) return;
+        if (!ex._bg) ex._bg = bigrams(ex.title);
+        if (dice(ex._bg, nbg) >= TITLE_DICE_DUP) dupHit = ex;
+      });
+      if (dupHit) {
+        dupHit.dups = (dupHit.dups || 0) + 1;
+        if (!dupHit.q) dupHit.q = n.q;
+        if (n.q && dupHit.q.split(',').indexOf(n.q) === -1) dupHit.q += ',' + n.q;
+        return;
+      }
+      n._bg = nbg;
+      state.items.set(n.id, n);
+      if (!state.baseline) { fresh.push(n); state.newIds.add(n.id); }
+    });
+    state.baseline = false;
+    state.mode = via;
+    return fresh;
+  }
+
+  function poll(manual) {
+    if (state.paused && !manual) return Promise.resolve();
+    var key = state.key;
+    var t0 = performance.now();
+    setStatus('갱신 중…', false);
+
+    function tryWorker() {
+      return fetchWithTimeout('/api/kbo?key=' + encodeURIComponent(key), 12000, { cache: 'no-store' })
+        .then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.json();
+        })
+        .then(function (j) {
+          if (!j || !Array.isArray(j.items) || !j.items.length) throw new Error('빈 응답');
+          return j.items;
+        });
+    }
+
+    function tryProxyChain() {
+      var url = searchUrl(key);
+      var i = 0;
+      return new Promise(function (resolve, reject) {
+        function next() {
+          if (i >= PROXIES.length) return reject(new Error('프록시 ' + PROXIES.length + '개 모두 실패'));
+          var idx = i++;
+          fetchWithTimeout(PROXIES[idx](url), 12000)
+            .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.text(); })
+            .then(function (txt) { var items = parseNaverSearch(txt, key); if (!items.length) throw new Error('기사 0건'); resolve(items); })
+            .catch(function (e) { log('프록시' + (idx + 1), e.message); next(); });
+        }
+        next();
+      });
+    }
+
+    return tryWorker()
+      .then(function (items) { return { items: items, via: 'worker' }; })
+      .catch(function (e) {
+        log('API', e.message);
+        return tryProxyChain().then(function (items) { return { items: items, via: 'proxy' }; });
+      })
+      .then(function (res) {
+        var fresh = ingest(res.items, res.via, key);
+        state.latency = Math.round(performance.now() - t0);
+        state.lastOk = new Date();
+        state.lastErr = null;
+        state.left = POLL_SECONDS;
+        setStatus(res.via === 'worker' ? '실시간 연결 · Worker API' : '실시간 연결 · 공개 프록시', true);
+        if (fresh.length) announceNew(fresh.length);
+        render();
+        log(res.via === 'worker' ? 'worker' : 'proxy', '기사 ' + res.items.length + '건 수신 (' + state.latency + 'ms)');
+      })
+      .catch(function (e) {
+        state.lastErr = e.message;
+        state.latency = null;
+        state.left = POLL_SECONDS;
+        setStatus('오프라인 — 내장 스냅샷 표시 중', false);
+        log('실패', e.message);
+        render();
+      });
+  }
+
+  function setStatus(text, live) {
+    statusEl.textContent = text;
+    livedot.classList.toggle('is-off', !live);
+    livedot.classList.toggle('live', !!live);
+  }
+
+  function announceNew(n) {
+    newbanner.classList.add('show');
+    newtext.textContent = '새 기사 ' + n + '건이 추가되었습니다 (상단에 NEW 표시)';
+    document.title = '(' + n + ') KBO 라이브 데스크 — 네이버 스포츠 실시간 뉴스';
+  }
+
+  /* ---------- render ---------- */
+  function visibleItems() {
+    var out = [];
+    state.items.forEach(function (it) {
+      var tags = String(it.q || 'all').split(',');
+      if (state.key !== 'all' && tags.indexOf(state.key) === -1) return;
+      if (state.query) {
+        var hay = (it.title + ' ' + it.source).toLowerCase();
+        if (hay.indexOf(state.query) === -1) return;
+      }
+      out.push(it);
+    });
+    out.sort(function (a, b) { return (b.ts || 0) - (a.ts || 0); });
+    return out;
+  }
+
+  function render() {
+    var items = visibleItems();
+    var frag = document.createDocumentFragment();
+    var limit = Math.min(items.length, 150);
+    var dupSum = 0;
+
+    for (var i = 0; i < limit; i++) {
+      var it = items[i];
+      dupSum += (it.dups || 0);
+      var art = document.createElement('article');
+      art.className = 'item' + (state.newIds.has(it.id) ? ' is-new' : '');
+      art.dataset.id = it.id;
+
+      var tcell = document.createElement('div');
+      tcell.className = 't';
+      var tc = timeCell(it.ts);
+      if (tc.dateLabel) {
+        var dl = document.createElement('span');
+        dl.className = 'dlabel';
+        dl.textContent = tc.dateLabel;
+        tcell.appendChild(dl);
+      }
+      var tm = document.createElement('time');
+      if (it.ts) tm.setAttribute('datetime', kstISO(it.ts));
+      tm.textContent = tc.main;
+      var rel = document.createElement('span');
+      rel.className = 'rel';
+      rel.textContent = tc.rel;
+      tcell.appendChild(tm);
+      tcell.appendChild(rel);
+
+      var body = document.createElement('div');
+      body.className = 'body';
+      var h3 = document.createElement('h3');
+      var a = document.createElement('a');
+      a.href = it.link;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = it.title;
+      var sr = document.createElement('span');
+      sr.className = 'sr-only';
+      sr.textContent = ' (새 창에서 열림)';
+      a.appendChild(sr);
+      h3.appendChild(a);
+      body.appendChild(h3);
+
+      var meta = document.createElement('p');
+      meta.className = 'meta';
+      var src = document.createElement('span');
+      src.className = 'src';
+      src.textContent = it.source;
+      meta.appendChild(src);
+
+      var tags = String(it.q || '').split(',');
+      var shown = 0;
+      tags.forEach(function (tg) {
+        if (shown >= 2) return;
+        if (!tg || tg === 'all') return;
+        var lab = QMAP[tg] ? QMAP[tg].label : tg;
+        var chip = document.createElement('span');
+        chip.className = 'tag';
+        chip.textContent = lab;
+        meta.appendChild(chip);
+        shown++;
+      });
+
+      if (it.dups > 0) {
+        var dt = document.createElement('span');
+        dt.className = 'duptag';
+        dt.textContent = '중복 ' + it.dups + '건 묶음';
+        dt.title = '제목·본문 유사도 기준으로 같은 사건으로 묶인 다른 기사 수';
+        meta.appendChild(dt);
+      }
+      if (state.newIds.has(it.id)) {
+        var nb = document.createElement('span');
+        nb.className = 'newtag';
+        nb.textContent = 'NEW';
+        meta.appendChild(nb);
+      }
+
+      body.appendChild(meta);
+      art.appendChild(tcell);
+      art.appendChild(body);
+      frag.appendChild(art);
+    }
+
+    listEl.innerHTML = '';
+    if (!limit) {
+      var empty = document.createElement('div');
+      empty.className = 'empty';
+      var strong = document.createElement('strong');
+      strong.textContent = '조건에 맞는 기사가 없습니다';
+      var p = document.createElement('span');
+      p.textContent = state.query ? '검색어를 지우거나 다른 주제를 선택해 보세요.' : '이 주제의 기사가 아직 수집되지 않았습니다. "지금 새로고침"을 눌러 다시 확인하세요.';
+      empty.appendChild(strong);
+      empty.appendChild(p);
+      listEl.appendChild(empty);
+    } else {
+      listEl.appendChild(frag);
+    }
+
+    listEl.setAttribute('aria-busy', 'false');
+    countEl.textContent = (state.key === 'all' ? '전체' : (QMAP[state.key] ? QMAP[state.key].label : state.key)) +
+      ' · 기사 ' + items.length + '건' + (state.query ? ' (검색 "' + state.query + '")' : '');
+
+    // diagnostics
+    $('#d-mode').textContent = state.mode === 'worker' ? '실시간 (Worker API)' : (state.mode === 'proxy' ? '실시간 (공개 프록시)' : '스냅샷 (오프라인)');
+    $('#d-mode').className = state.mode === 'snapshot' ? '' : 'ok';
+    $('#d-last').textContent = state.lastOk ? fmtKST(state.lastOk) : '—';
+    $('#d-lat').textContent = state.latency != null ? state.latency + ' ms' : '—';
+    $('#d-count').textContent = String(state.items.size);
+    $('#d-dups').textContent = String(dupSum);
+    $('#d-snap').textContent = SNAP.fetchedAtLabel || '—';
+
+    if (state.mode === 'snapshot') {
+      snapnote.classList.add('show');
+      snapnote.innerHTML = '<strong>오프라인 스냅샷 표시 중</strong> — 실시간 경로(Worker API → 공개 프록시)가 모두 실패해 ' +
+        (SNAP.fetchedAtLabel || '내장 시점') + ' 기준 수집분(' + (SNAP.items || []).length + '건)을 보여줍니다. 새 기사는 자동 반영되지 않습니다.';
+    } else {
+      snapnote.classList.remove('show');
+    }
+    renderTicks();
+  }
+
+  /* ---------- 60-tick strip: 1칸 = 5초 ---------- */
+  function buildTicks() {
+    ticksEl.innerHTML = '';
+    for (var i = 0; i < CELLS; i++) ticksEl.appendChild(document.createElement('li'));
+  }
+  function renderTicks() {
+    var elapsed = POLL_SECONDS - state.left;
+    var cell = Math.floor(elapsed / TICK_SECONDS);
+    var kids = ticksEl.children;
+    for (var i = 0; i < kids.length; i++) {
+      kids[i].className = state.paused ? '' : (i <= cell ? 'on' : '');
+      if (!state.paused && i === cell) kids[i].className = 'now';
+    }
+  }
+
+  /* ---------- header clock (GMT+9) ---------- */
+  function renderClock() {
+    var now = new Date();
+    var day = null;
+    try {
+      day = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit', weekday: 'short' }).format(now);
+    } catch (e) { day = now.toDateString(); }
+    $('#nowdate').textContent = day + ' · ' + fmtKST(now) + ' GMT+9';
+  }
+
+  function fmtMMSS(sec) {
+    var m = Math.floor(sec / 60), s = sec % 60;
+    return m + ':' + (s < 10 ? '0' : '') + s;
+  }
+
+  function tick() {
+    renderClock();
+    if (state.paused) {
+      countdownEl.textContent = '일시정지됨';
+      renderTicks();
+      return;
+    }
+    state.left -= 1;
+    if (state.left <= 0) {
+      state.left = 0;
+      countdownEl.textContent = '갱신 중…';
+      poll(false);
+    } else {
+      countdownEl.textContent = '다음 갱신 ' + fmtMMSS(state.left);
+    }
+    renderTicks();
+  }
+
+  /* ---------- controls ---------- */
+  function buildChips(group, targetId) {
+    var box = document.getElementById(targetId);
+    QUERIES.filter(function (q) { return q.group === group; }).forEach(function (q) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = q.label;
+      b.dataset.key = q.key;
+      b.setAttribute('aria-pressed', q.key === state.key ? 'true' : 'false');
+      b.addEventListener('click', function () { selectKey(q.key); });
+      box.appendChild(b);
+    });
+  }
+  function selectKey(key) {
+    if (key === state.key) return;
+    state.key = key;
+    Array.prototype.forEach.call(document.querySelectorAll('#chips-top button, #chips-team button'), function (b) {
+      b.setAttribute('aria-pressed', b.dataset.key === state.key ? 'true' : 'false');
+    });
+    render();
+    poll(false);
+  }
+
+  searchEl.addEventListener('input', function () {
+    state.query = searchEl.value.trim().toLowerCase();
+    render();
+  });
+
+  $('#refreshBtn').addEventListener('click', function () {
+    state.left = POLL_SECONDS;
+    poll(true);
+  });
+
+  var pauseBtn = $('#pauseBtn');
+  pauseBtn.addEventListener('click', function () {
+    state.paused = !state.paused;
+    pauseBtn.setAttribute('aria-pressed', state.paused ? 'true' : 'false');
+    pauseBtn.textContent = state.paused ? '재개' : '일시정지';
+    countdownEl.textContent = state.paused ? '일시정지됨' : '다음 갱신 ' + fmtMMSS(state.left);
+    setStatus(state.paused ? '일시정지 — 마지막 수신 결과 표시 중' : '연결 상태 확인 중…', false);
+    renderTicks();
+    if (!state.paused) poll(true);
+  });
+
+  $('#clearNew').addEventListener('click', function () {
+    state.newIds.clear();
+    newbanner.classList.remove('show');
+    document.title = 'KBO 라이브 데스크 — 네이버 스포츠 실시간 뉴스';
+    render();
+  });
+
+  /* ---------- boot ---------- */
+  buildTicks();
+  buildChips('top', 'chips-top');
+  buildChips('team', 'chips-team');
+  loadSnapshot();
+  renderClock();
+  setStatus('연결 준비 중…', false);
+  render();
+  poll(true);
+  log('시작', '스냅샷 ' + (SNAP.items || []).length + '건 로드');
+  setInterval(tick, 1000);
+})();
+</script>
+</body>
+</html>
